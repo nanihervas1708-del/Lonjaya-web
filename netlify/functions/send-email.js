@@ -4,12 +4,12 @@
  * texto: solo el tipo de aviso y el número de pedido. Todo lo demás se saca
  * de la base de datos en el servidor (ver lib/email-core.js).
  */
-const { createClient } = require("@supabase/supabase-js");
-const core = require("./lib/email-core");
+import { createClient } from "@supabase/supabase-js";
+import * as core from "./lib/email-core.js";
 
 const json = (status, body) => ({ statusCode: status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-exports.handler = async (event) => {
+export const handler = async (event) => {
   if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
   try {
     if ((event.body || "").length > 5000) return json(413, { error: "Petición demasiado grande" });

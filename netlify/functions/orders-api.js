@@ -2,12 +2,12 @@
  * Único punto de entrada para crear o cambiar pedidos (la tabla "orders" no se
  * puede escribir desde el navegador). Acciones: create, quote, set-status, claim-paid.
  */
-const { createClient } = require("@supabase/supabase-js");
-const core = require("./lib/orders-core");
+import { createClient } from "@supabase/supabase-js";
+import * as core from "./lib/orders-core.js";
 
 const json = (status, body) => ({ statusCode: status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-exports.handler = async (event) => {
+export const handler = async (event) => {
   if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
   try {
     const body = JSON.parse(event.body || "{}");

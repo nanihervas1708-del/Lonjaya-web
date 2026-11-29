@@ -292,4 +292,4 @@ async function claimPaid({ sb, body }) {
   return { status: 200, body: { order: data } };
 }
 
-module.exports = { createOrder, quote, setStatus, claimPaid, orderStatus, parseJsonValue, isFirstPurchase, verifiedPoints, shippingForUnits, normEmail, phoneKey, addrKey };
+export { createOrder, quote, setStatus, claimPaid, orderStatus, parseJsonValue, isFirstPurchase, verifiedPoints, shippingForUnits, normEmail, phoneKey, addrKey };

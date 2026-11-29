@@ -142,4 +142,4 @@ function horeca(h) {
   };
 }
 
-module.exports = { horeca, esc, orderConfirmation, pendingPayment, vendorNewOrder, adminOrder, buyerClaimsPaid, cardAttempt, newVendor, contact };
+export { horeca, esc, orderConfirmation, pendingPayment, vendorNewOrder, adminOrder, buyerClaimsPaid, cardAttempt, newVendor, contact };

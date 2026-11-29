@@ -3,7 +3,7 @@
  * ("confirmación del pedido X"); el servidor decide a quién va, qué dice,
  * y si toca enviarlo (una sola vez por pedido y con límites de frecuencia).
  */
-const T = require("./email-templates");
+import * as T from "./email-templates.js";
 
 const str = (v, max) => String(v ?? "").trim().slice(0, max);
 const parseJson = (v) => { if (typeof v !== "string") return v ?? null; try { return JSON.parse(v); } catch { return null; } };
@@ -135,4 +135,4 @@ async function sendToAdmin({ sb, fetchImpl, env, body }) {
   return ok({ sent: 1 });
 }
 
-module.exports = { sendToCustomers, sendToAdmin, allow };
+export { sendToCustomers, sendToAdmin, allow };

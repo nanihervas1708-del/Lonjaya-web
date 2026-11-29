@@ -7,12 +7,12 @@
  * (lib/email-templates.js); lo único libre es el formulario de contacto, que se
  * limpia, se limita de tamaño y tiene tope de mensajes por hora.
  */
-const { createClient } = require("@supabase/supabase-js");
-const core = require("./lib/email-core");
+import { createClient } from "@supabase/supabase-js";
+import * as core from "./lib/email-core.js";
 
 const json = (status, body) => ({ statusCode: status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
-exports.handler = async (event) => {
+export const handler = async (event) => {
   if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
   try {
     if ((event.body || "").length > 8000) return json(413, { error: "Petición demasiado grande" });
