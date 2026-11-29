@@ -1,40 +1,23 @@
 /**
- * Envía un email a través de Resend. Recibe {to, subject, html} desde el
- * navegador y hace la llamada real a la API de Resend desde el servidor
- * (nunca desde el navegador, para no exponer la clave secreta).
+ * Avisos por email a clientes y vendedores (confirmación de pedido, instrucciones
+ * de pago, pedido nuevo para el vendedor). El navegador NO manda destinatario ni
+ * texto: solo el tipo de aviso y el número de pedido. Todo lo demás se saca
+ * de la base de datos en el servidor (ver lib/email-core.js).
  */
+const { createClient } = require("@supabase/supabase-js");
+const core = require("./lib/email-core");
+
+const json = (status, body) => ({ statusCode: status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 exports.handler = async (event) => {
-  if (event.httpMethod !== "POST") {
-    return { statusCode: 405, body: "Method not allowed" };
-  }
+  if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
   try {
-    const { to, subject, html } = JSON.parse(event.body || "{}");
-    if (!to || !subject || !html) {
-      return { statusCode: 400, body: JSON.stringify({ error: "Faltan datos del email (to, subject, html)" }) };
-    }
-
-    const from = process.env.RESEND_FROM_EMAIL || "LonjaYa <onboarding@resend.dev>";
-
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: Array.isArray(to) ? to : [to],
-        subject,
-        html,
-      }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      return { statusCode: 500, body: JSON.stringify({ error: data }) };
-    }
-    return { statusCode: 200, body: JSON.stringify({ id: data.id }) };
+    if ((event.body || "").length > 5000) return json(413, { error: "Petición demasiado grande" });
+    const body = JSON.parse(event.body || "{}");
+    const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+    const out = await core.sendToCustomers({ sb, fetchImpl: fetch, env: process.env, body });
+    return json(out.status, out.body);
   } catch (err) {
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
+    return json(500, { error: "No se pudo enviar el email" });
   }
 };

@@ -1,45 +1,26 @@
 /**
- * Envía una notificación al administrador de LonjaYa (reclamaciones,
- * mensajes de contacto, nuevas solicitudes de vendedor...).
+ * Avisos al administrador de LonjaYa (pedidos nuevos, intentos de pago con
+ * tarjeta, solicitudes de vendedor, mensajes de contacto).
  *
- * A diferencia de send-email.js, aquí el destinatario NUNCA se recibe desde
- * el navegador: se lee siempre de la variable de entorno ADMIN_EMAIL,
- * configurada solo en el servidor (Netlify). Así, aunque alguien inspeccione
- * las peticiones de red de la web, no puede ver la dirección de email real
- * del administrador en ningún momento.
+ * El destinatario NUNCA viene del navegador: sale de la variable ADMIN_EMAIL,
+ * configurada solo en Netlify. El texto de cada aviso lo construye el servidor
+ * (lib/email-templates.js); lo único libre es el formulario de contacto, que se
+ * limpia, se limita de tamaño y tiene tope de mensajes por hora.
  */
+const { createClient } = require("@supabase/supabase-js");
+const core = require("./lib/email-core");
+
+const json = (status, body) => ({ statusCode: status, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
 
 exports.handler = async (event) => {
-  if (event.httpMethod !== "POST") {
-    return { statusCode: 405, body: "Method not allowed" };
-  }
+  if (event.httpMethod !== "POST") return json(405, { error: "Method not allowed" });
   try {
-    const { subject, html } = JSON.parse(event.body || "{}");
-    if (!subject || !html) {
-      return { statusCode: 400, body: JSON.stringify({ error: "Faltan datos del mensaje (subject, html)" }) };
-    }
-
-    const to = process.env.ADMIN_EMAIL;
-    if (!to) {
-      return { statusCode: 500, body: JSON.stringify({ error: "ADMIN_EMAIL no está configurado en el servidor" }) };
-    }
-
-    const from = process.env.RESEND_FROM_EMAIL || "LonjaYa <onboarding@resend.dev>";
-
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${process.env.RESEND_API_KEY}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ from, to: [to], subject, html }),
-    });
-    const data = await res.json();
-    if (!res.ok) {
-      return { statusCode: 500, body: JSON.stringify({ error: data }) };
-    }
-    return { statusCode: 200, body: JSON.stringify({ id: data.id }) };
+    if ((event.body || "").length > 8000) return json(413, { error: "Petición demasiado grande" });
+    const body = JSON.parse(event.body || "{}");
+    const sb = createClient(process.env.SUPABASE_URL, process.env.SUPABASE_SERVICE_ROLE_KEY);
+    const out = await core.sendToAdmin({ sb, fetchImpl: fetch, env: process.env, body });
+    return json(out.status, out.body);
   } catch (err) {
-    return { statusCode: 500, body: JSON.stringify({ error: err.message }) };
+    return json(500, { error: "No se pudo enviar el aviso" });
   }
 };

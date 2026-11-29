@@ -9,7 +9,7 @@ import { fetchReviews, submitReview, vendorAverageRating } from "./lib/reviews";
 import { fetchCommunityPosts, createCommunityPost, hideCommunityPost, fetchRecipes, createRecipe, hideRecipe, uploadUserMedia } from "./lib/community";
 import { createProductAlert, registerReferral, completeReferralIfAny, logCheckoutAttempt, markCheckoutConverted, claimPendingBonusPoints, subscribeNewsletter, awardBonusPoints, ensureMyReferralCode, registerReferralByCode } from "./lib/alerts";
 import { isPushSupported, subscribeToPush, unsubscribeFromPush, sendPushNotification } from "./lib/push";
-import { sendEmail, sendAdminNotification, buildOrderConfirmationEmail, buildVendorNewOrderEmail, buildAdminNewVendorEmail, buildPendingPaymentEmail, buildAdminOrderEmail, buildBuyerClaimsPaidEmail, buildAdminCardAttemptEmail } from "./lib/emails";
+import { emailOrderConfirmation, emailPendingPayment, emailVendorNewOrder, notifyAdminOrder, notifyAdminCardAttempt, notifyAdminClaimedPaid, notifyAdminNewVendor, sendContactMessage, sendHosteleriaRequest } from "./lib/emails";
 import { summarizePoints, fetchAllBonusRows, fetchAllReferrals, fetchMyBonusTotal } from "./lib/points";
 import { fetchOrders, createOrderApi, quoteApi, setOrderStatusApi, claimPaidApi, orderStatusApi } from "./lib/orders";
 import { marked } from "marked";
@@ -1039,7 +1039,7 @@ export default function App() {
         throw new Error("No se pudo completar el alta de tu lonja. Contacta con nosotros.");
       }
       setVendors((prev) => [...prev, vendor]);
-      sendAdminNotification(buildAdminNewVendorEmail(vendor));
+      notifyAdminNewVendor(vendor.id);
     }
     setUser({ name: vendor.name, role: "vendedor", vendorId: vendor.id });
     showToast(`Sesión iniciada como ${vendor.name}`);
@@ -1179,16 +1179,6 @@ export default function App() {
   };
 
   /* -------- checkout -------- */
-  /** Nombres (sin repetir) de los vendedores de este pedido que no tienen
-   * email guardado — para avisar de forma destacada al admin. */
-  const vendorsMissingEmail = (order) => {
-    const vendorIds = [...new Set(order.lines.map((l) => l.vendorId))];
-    return vendorIds
-      .map((vId) => vendors.find((v) => v.id === vId))
-      .filter((v) => v && !v.email)
-      .map((v) => v.name);
-  };
-
   /* Envío con el mismo criterio que ve el cliente en la cesta y el pago
    * (envío gratis a partir del umbral configurado en el panel). */
   const shippingFor = (total, lines) =>
@@ -1325,15 +1315,9 @@ export default function App() {
     // Notificaciones por email: al comprador (confirmación), al admin
     // (albarán completo, siempre, aunque el vendedor no tenga email) y a
     // cada vendedor implicado (solo con sus propias líneas del pedido).
-    sendEmail({ to: shippingAddress.email, ...buildOrderConfirmationEmail(order) });
-    sendAdminNotification(buildAdminOrderEmail(order, vendorsMissingEmail(order)));
-    const vendorIdsInOrder = [...new Set(order.lines.map((l) => l.vendorId))];
-    for (const vId of vendorIdsInOrder) {
-      const v = vendors.find((x) => x.id === vId);
-      if (!v?.email) continue;
-      const vendorLines = order.lines.filter((l) => l.vendorId === vId);
-      sendEmail({ to: v.email, ...buildVendorNewOrderEmail(order, vendorLines, v.name) });
-    }
+    emailOrderConfirmation(order.id);
+    notifyAdminOrder(order.id);
+    emailVendorNewOrder(order.id);
 
     goTo("confirm", {});
 
@@ -1391,15 +1375,8 @@ export default function App() {
     await spendPoints(order.pointsUsed || 0);
     setLastOrder(order);
 
-    sendEmail({
-      to: shippingAddress.email,
-      ...buildPendingPaymentEmail(order, method, {
-        iban: siteSettings?.bankTransferIban || "",
-        holder: siteSettings?.bankTransferHolder || "",
-        bizumPhone: siteSettings?.bizumPhone || "",
-      }),
-    });
-    sendAdminNotification(buildAdminOrderEmail(order, vendorsMissingEmail(order)));
+    emailPendingPayment(order.id);
+    notifyAdminOrder(order.id);
 
     goTo("pago-pendiente", {});
     return order;
@@ -1448,7 +1425,7 @@ export default function App() {
 
     // Aviso inmediato al admin: aunque el cliente abandone Stripe o la
     // pasarela falle, el intento queda notificado con sus datos de contacto.
-    sendAdminNotification(buildAdminCardAttemptEmail(order));
+    notifyAdminCardAttempt(order.id);
 
     let data;
     try {
@@ -1465,7 +1442,7 @@ export default function App() {
       data = await res.json().catch(() => ({}));
       if (!res.ok || !data.url) throw new Error(data.error || "No se pudo iniciar el pago con tarjeta");
     } catch (err) {
-      sendAdminNotification(buildAdminCardAttemptEmail(order, err.message || String(err)));
+      notifyAdminCardAttempt(order.id, err.message || String(err));
       throw err;
     }
 
@@ -1512,15 +1489,9 @@ export default function App() {
       }).catch(() => {});
     }
 
-    sendEmail({ to: confirmedOrder.shippingAddress?.email, ...buildOrderConfirmationEmail(confirmedOrder) });
-    sendAdminNotification(buildAdminOrderEmail(confirmedOrder, vendorsMissingEmail(confirmedOrder)));
-    const vendorIdsInOrder = [...new Set(confirmedOrder.lines.map((l) => l.vendorId))];
-    for (const vId of vendorIdsInOrder) {
-      const v = vendors.find((x) => x.id === vId);
-      if (!v?.email) continue;
-      const vendorLines = confirmedOrder.lines.filter((l) => l.vendorId === vId);
-      sendEmail({ to: v.email, ...buildVendorNewOrderEmail(confirmedOrder, vendorLines, v.name) });
-    }
+    emailOrderConfirmation(confirmedOrder.id);
+    notifyAdminOrder(confirmedOrder.id);
+    emailVendorNewOrder(confirmedOrder.id);
     showToast("Pedido confirmado y comprador avisado");
   };
 
@@ -1538,7 +1509,7 @@ export default function App() {
     }
     const updated = res.order;
     setOrders((prev) => prev.map((o) => (o.id === orderId ? updated : o)));
-    sendAdminNotification(buildBuyerClaimsPaidEmail(updated));
+    notifyAdminClaimedPaid(updated.id);
     showToast("Avisado — en cuanto lo confirmen, verás tu pedido pasar a confirmado.");
     return true;
   };
@@ -1610,9 +1581,9 @@ export default function App() {
       } catch {}
     }
 
-    sendEmail({ to: shippingAddress.email, ...buildOrderConfirmationEmail(order) });
-    sendAdminNotification(buildAdminOrderEmail(order, vendorsMissingEmail(order)));
-    if (vendor?.email) sendEmail({ to: vendor.email, ...buildVendorNewOrderEmail(order, order.lines, vendor.name) });
+    emailOrderConfirmation(order.id);
+    notifyAdminOrder(order.id);
+    emailVendorNewOrder(order.id);
 
     goTo("confirm", {});
     return order;
@@ -3985,17 +3956,7 @@ function ContactFormView({ goTo }) {
     setError("");
     setSending(true);
     try {
-      await sendAdminNotification({
-        subject: `Contacto/reclamación: ${form.subject || "sin asunto"} — ${form.name}`,
-        html: `
-          <div style="font-family:sans-serif;max-width:480px;margin:auto">
-            <h2 style="color:#0E3A45">Nuevo mensaje desde el formulario de contacto</h2>
-            <p><strong>De:</strong> ${form.name} (${form.email})</p>
-            ${form.orderId ? `<p><strong>Nº de pedido:</strong> ${form.orderId}</p>` : ""}
-            <p><strong>Asunto:</strong> ${form.subject || "—"}</p>
-            <p style="white-space:pre-wrap">${form.message}</p>
-          </div>`,
-      });
+      await sendContactMessage({ name: form.name, email: form.email, orderId: form.orderId, subject: form.subject, message: form.message });
       setSent(true);
     } catch (err) {
       setError("No se pudo enviar el mensaje. Inténtalo de nuevo en unos minutos.");
@@ -4067,17 +4028,7 @@ function HosteleriaView({ goTo }) {
     setError("");
     setSending(true);
     try {
-      await sendAdminNotification({
-        subject: `Nueva solicitud de hostelería: ${form.business}`,
-        html: `
-          <div style="font-family:sans-serif;max-width:480px;margin:auto">
-            <h2 style="color:#0E3A45">Nueva solicitud de bar/restaurante</h2>
-            <p><strong>Negocio:</strong> ${form.business}</p>
-            <p><strong>Contacto:</strong> ${form.contactName} — ${form.email} — ${form.phone}</p>
-            <p><strong>Volumen estimado:</strong> ${form.volume || "—"}</p>
-            <p style="white-space:pre-wrap">${form.message}</p>
-          </div>`,
-      });
+      await sendHosteleriaRequest({ business: form.business, contactName: form.contactName, email: form.email, phone: form.phone, volume: form.volume, message: form.message });
       setSent(true);
     } catch (err) {
       setError("No se pudo enviar la solicitud. Inténtalo de nuevo en unos minutos.");
