@@ -205,16 +205,25 @@ async function createOrder({ sb, fetchImpl, env, user, body }) {
     if (!paypalOrderId) return fail(400, "Falta el identificador del pago de PayPal");
     const { data: dup } = await sb.from("orders").select("data").eq("paypal_order_id", paypalOrderId).maybeSingle();
     if (dup) return { status: 200, body: { order: dup.data, duplicate: true } }; // un mismo pago no sirve para dos pedidos
-    const pp = await verifyPaypal(fetchImpl, env, paypalOrderId);
-    if (!pp.ok) return fail(402, "PayPal no confirma este pago");
-    if (pp.amount + 0.011 < total) return fail(402, `El importe pagado (${pp.amount.toFixed(2)} €) es menor que el total del pedido (${total.toFixed(2)} €)`);
-    if (r2(Number(input.total)) !== total) {
-      reviewNote = `El navegador del cliente indicó un total de ${r2(Number(input.total)).toFixed(2)} €, pero el servidor lo ha recalculado a ${total.toFixed(2)} € (descuento o puntos no válidos). El cliente pagó ${pp.amount.toFixed(2)} €. Revisa el pedido.`;
+    let pp = null;
+    try {
+      pp = await verifyPaypal(fetchImpl, env, paypalOrderId);
+    } catch {
+      pp = null; // PayPal no responde ahora mismo: no perdemos el pedido, queda para revisar a mano
     }
-    status = "confirmado";
-    payment = { provider: "paypal", paypalOrderId, payerEmail: pp.payerEmail || str(input.payment?.payerEmail, 120) || null };
+    if (pp && !pp.ok) return fail(402, "PayPal no confirma este pago");
+    if (pp) {
+      if (pp.amount + 0.011 < total) return fail(402, `El importe pagado (${pp.amount.toFixed(2)} €) es menor que el total del pedido (${total.toFixed(2)} €)`);
+      if (r2(Number(input.total)) !== total) {
+        reviewNote = `El navegador del cliente indicó un total de ${r2(Number(input.total)).toFixed(2)} €, pero el servidor lo ha recalculado a ${total.toFixed(2)} € (descuento o puntos no válidos). El cliente pagó ${pp.amount.toFixed(2)} €. Revisa el pedido.`;
+      }
+      status = "confirmado";
+    } else {
+      reviewNote = `No se pudo comprobar este pago con PayPal en este momento (pago ${paypalOrderId}). Compruébalo en tu cuenta de PayPal y, si está cobrado, confirma el pedido en el panel.`;
+    }
+    payment = { provider: "paypal", paypalOrderId, payerEmail: pp?.payerEmail || str(input.payment?.payerEmail, 120) || null, ...(pp ? {} : { unverified: true }) };
   }
-  if (isAuction && status !== "confirmado") return fail(400, "Las subastas solo se pagan con PayPal");
+  if (isAuction && providerRaw !== "paypal") return fail(400, "Las subastas solo se pagan con PayPal");
 
   const order = {
     id: (isAuction ? "oa" : "o") + Date.now() + Math.floor(Math.random() * 10),
