@@ -57,7 +57,7 @@ exports.handler = async (event) => {
       return { statusCode: 200, body: "ya estaba confirmado" }; // evita duplicar si Stripe reintenta el evento
     }
 
-    const order = { ...row.data, status: "confirmado", payment: { provider: "stripe", stripeSessionId: session.id } };
+    const order = { ...row.data, status: "confirmado", stockApplied: true, payment: { provider: "stripe", stripeSessionId: session.id } };
     const { error: writeError } = await supabase
       .from("orders")
       .update({ data: order, status: "confirmado", updated_at: new Date().toISOString() })

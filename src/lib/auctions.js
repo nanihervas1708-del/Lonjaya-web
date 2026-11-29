@@ -1,4 +1,5 @@
 import { supabase } from "./storage";
+import { auctionReserveApi, auctionReleaseApi } from "./orders";
 
 function rowToAuction(r) {
   return {
@@ -58,23 +59,16 @@ export function computeCurrentPrice(auction) {
 }
 
 /** Reserva la subasta a su precio actual (calculado y bloqueado en el
- * servidor, nunca por el navegador) antes de pagar. */
-export async function reserveAuction(auctionId, buyerEmail) {
-  const { data, error } = await supabase.rpc("reserve_auction", { p_auction_id: auctionId, p_buyer_email: buyerEmail });
-  if (error) throw error;
-  const row = data?.[0];
-  if (!row?.ok) throw new Error(row?.message || "No se pudo reservar la subasta");
-  return row.price;
+ * servidor, nunca por el navegador) antes de pagar. El servidor toma el email
+ * de tu sesión: ya no se envía desde el navegador. */
+export async function reserveAuction(auctionId) {
+  const res = await auctionReserveApi(auctionId);
+  if (!res.ok) throw new Error(res.error || "No se pudo reservar la subasta");
+  return res.price;
 }
 
-export async function confirmAuctionSale(auctionId, buyerEmail) {
-  const { data, error } = await supabase.rpc("confirm_auction_sale", { p_auction_id: auctionId, p_buyer_email: buyerEmail });
-  if (error) throw error;
-  return data;
-}
-
-export async function releaseAuctionReservation(auctionId, buyerEmail) {
-  const { data, error } = await supabase.rpc("release_auction_reservation", { p_auction_id: auctionId, p_buyer_email: buyerEmail });
-  if (error) throw error;
-  return data;
+/** Libera tu reserva (si el pago se cancela). */
+export async function releaseAuctionReservation(auctionId) {
+  const res = await auctionReleaseApi(auctionId);
+  return !!res.released;
 }

@@ -2,8 +2,8 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { storage, uploadProductImage, uploadSiteMedia } from "./lib/storage";
 import { trackPageView, trackProductView, trackSearch, trackHeartbeat, fetchAnalyticsSummary } from "./lib/analytics";
 import { signIn, signUpVendor, signUpBuyer, signOut, getAuthSession, onAuthChange, isVendorAccount, isBuyerAccount } from "./lib/auth";
-import { fetchVendors, fetchProducts, upsertVendorRow, bulkInsertVendors, upsertProductRow, bulkInsertProducts, deleteProductRow, decrementProductStock, searchProductsFuzzy } from "./lib/marketplace";
-import { fetchAuctions, createAuctionRow, cancelAuctionRow, computeCurrentPrice, reserveAuction, confirmAuctionSale, releaseAuctionReservation } from "./lib/auctions";
+import { fetchVendors, fetchProducts, upsertVendorRow, bulkInsertVendors, upsertProductRow, bulkInsertProducts, deleteProductRow, searchProductsFuzzy } from "./lib/marketplace";
+import { fetchAuctions, createAuctionRow, cancelAuctionRow, computeCurrentPrice, reserveAuction, releaseAuctionReservation } from "./lib/auctions";
 import { fetchFlashOffers, createFlashOffer, deleteFlashOffer, activeOffers } from "./lib/flashOffers";
 import { fetchReviews, submitReview, vendorAverageRating } from "./lib/reviews";
 import { fetchCommunityPosts, createCommunityPost, hideCommunityPost, fetchRecipes, createRecipe, hideRecipe, uploadUserMedia } from "./lib/community";
@@ -1214,6 +1214,14 @@ export default function App() {
 
   /** Guarda un pedido NUEVO en el servidor (que valida precios, descuentos, puntos y pago).
    * Devuelve el pedido tal y como lo ha guardado el servidor, o null si lo rechaza. */
+  /** Refleja en pantalla el stock vendido (el descuento real lo hace el servidor). */
+  const showStockSold = (lines) => {
+    setProducts((prev) => prev.map((p) => {
+      const sold = (lines || []).filter((l) => l.productId === p.id).reduce((n, l) => n + (Number(l.qty) || 0), 0);
+      return sold ? { ...p, stock: Math.max(0, (Number(p.stock) || 0) - sold) } : p;
+    }));
+  };
+
   const saveOrderOnServer = async (draft, paypalOrderId = null) => {
     const res = await createOrderApi(draft, paypalOrderId);
     if (!res.ok || !res.order) {
@@ -1300,17 +1308,9 @@ export default function App() {
     await savePersonal("lonja:points", nextPoints);
     setLastOrder(order);
 
-    // Descontar stock real (de forma atómica, vía función de base de datos)
-    // por cada producto comprado, y reflejarlo al instante en la app.
-    for (const l of order.lines) {
-      try {
-        const { newStock } = await decrementProductStock(l.productId, l.qty);
-        setProducts((prev) => prev.map((p) => (p.id === l.productId ? { ...p, stock: newStock } : p)));
-      } catch (err) {
-        // Si falla el descuento de stock no bloqueamos la confirmación del
-        // pedido (ya está pagado) — pero conviene revisarlo manualmente.
-      }
-    }
+    // El stock real lo descuenta el servidor al guardar el pedido pagado;
+    // aquí solo lo reflejamos al instante en la pantalla.
+    if (order.status === "confirmado") showStockSold(order.lines);
 
     // Notificaciones por email: al comprador (confirmación), al admin
     // (albarán completo, siempre, aunque el vendedor no tenga email) y a
@@ -1471,12 +1471,7 @@ export default function App() {
     const confirmedOrder = res.order;
     setOrders((prev) => prev.map((o) => (o.id === orderId ? confirmedOrder : o)));
 
-    for (const l of confirmedOrder.lines) {
-      try {
-        const { newStock } = await decrementProductStock(l.productId, l.qty);
-        setProducts((prev) => prev.map((p) => (p.id === l.productId ? { ...p, stock: newStock } : p)));
-      } catch {}
-    }
+    showStockSold(confirmedOrder.lines);
 
     if (confirmedOrder.pointsEarned > 0 && confirmedOrder.shippingAddress?.email) {
       awardBonusPoints(confirmedOrder.shippingAddress.email, confirmedOrder.pointsEarned, "order_payment");
@@ -1520,22 +1515,19 @@ export default function App() {
       goTo("login");
       throw new Error("Inicia sesión para pujar/comprar");
     }
-    const price = await reserveAuction(auctionId, user.email); // precio calculado y fijado en el servidor
+    const price = await reserveAuction(auctionId); // precio calculado y fijado en el servidor
     setAuctions((prev) => prev.map((a) => (a.id === auctionId ? { ...a, status: "reservada", soldPrice: price, reservedByEmail: user.email } : a)));
     return price;
   };
 
   const releaseAuction = async (auctionId) => {
     try {
-      await releaseAuctionReservation(auctionId, user?.email);
+      await releaseAuctionReservation(auctionId);
       setAuctions((prev) => prev.map((a) => (a.id === auctionId ? { ...a, status: "activa", soldPrice: null, reservedByEmail: null } : a)));
     } catch {}
   };
 
   const finalizeAuctionPurchase = async (auction, shippingAddress, payment) => {
-    const ok = await confirmAuctionSale(auction.id, user.email);
-    if (!ok) throw new Error("La reserva ha caducado. Vuelve a intentarlo.");
-
     const product = products.find((p) => p.id === auction.productId);
     const vendor = vendors.find((v) => v.id === auction.vendorId);
     const rate = vendor?.commissionRate ?? DEFAULT_COMMISSION;
@@ -1574,12 +1566,7 @@ export default function App() {
     setLastOrder(order);
     setAuctions((prev) => prev.map((a) => (a.id === auction.id ? { ...a, status: "vendida" } : a)));
 
-    if (product) {
-      try {
-        const { newStock } = await decrementProductStock(product.id, 1);
-        setProducts((prev) => prev.map((p) => (p.id === product.id ? { ...p, stock: newStock } : p)));
-      } catch {}
-    }
+    showStockSold(order.lines);
 
     emailOrderConfirmation(order.id);
     notifyAdminOrder(order.id);

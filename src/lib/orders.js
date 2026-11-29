@@ -36,3 +36,7 @@ export const quoteApi = (who) => callApi("quote", who);
 export const setOrderStatusApi = (orderId, status) => callApi("set-status", { orderId, status });
 export const claimPaidApi = (orderId) => callApi("claim-paid", { orderId });
 export const orderStatusApi = (orderId) => callApi("order-status", { orderId });
+
+/** Subastas: reservar y liberar pasan por el servidor, que toma el email de la sesión (no del navegador). */
+export const auctionReserveApi = (auctionId) => callApi("auction-reserve", { auctionId });
+export const auctionReleaseApi = (auctionId) => callApi("auction-release", { auctionId });

@@ -27,6 +27,8 @@ export const handler = async (event) => {
     else if (body.action === "set-status") out = await core.setStatus(ctx);
     else if (body.action === "claim-paid") out = await core.claimPaid(ctx);
     else if (body.action === "order-status") out = await core.orderStatus(ctx);
+    else if (body.action === "auction-reserve") out = await core.auctionReserve(ctx);
+    else if (body.action === "auction-release") out = await core.auctionRelease(ctx);
     else out = { status: 400, body: { error: "Acción no válida" } };
     return json(out.status, out.body);
   } catch (err) {

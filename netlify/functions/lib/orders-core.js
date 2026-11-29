@@ -141,8 +141,9 @@ async function createOrder({ sb, fetchImpl, env, user, body }) {
   if (isAuction) {
     if (!user?.email) return fail(401, "Inicia sesión para comprar en subasta");
     const { data: a } = await sb.from("auctions").select("*").eq("id", str(input.auctionId, 80)).maybeSingle();
-    if (!a || a.status !== "vendida" || normEmail(a.buyer_email) !== normEmail(user.email) || !(Number(a.sold_price) > 0)) {
-      return fail(400, "La subasta no está reservada y confirmada a tu nombre");
+    const mine = a && ((a.status === "reservada" && normEmail(a.reserved_by_email) === normEmail(user.email)) || (a.status === "vendida" && normEmail(a.buyer_email) === normEmail(user.email)));
+    if (!mine || !(Number(a.sold_price) > 0)) {
+      return fail(400, "La reserva de la subasta ha caducado o no está a tu nombre. Vuelve a intentarlo.");
     }
     auctionRow = a;
     const { data: p } = await sb.from("products").select("id, name, unit, vendor_id").eq("id", a.product_id).maybeSingle();
@@ -224,12 +225,13 @@ async function createOrder({ sb, fetchImpl, env, user, body }) {
     payment = { provider: "paypal", paypalOrderId, payerEmail: pp?.payerEmail || str(input.payment?.payerEmail, 120) || null, ...(pp ? {} : { unverified: true }) };
   }
   if (isAuction && providerRaw !== "paypal") return fail(400, "Las subastas solo se pagan con PayPal");
+  const stockApplied = status === "confirmado";
 
   const order = {
     id: (isAuction ? "oa" : "o") + Date.now() + Math.floor(Math.random() * 10),
     user: str(user?.name || input.user || "Invitado", 120),
     date: new Date().toISOString(),
-    lines, subtotal, shippingCost, discountAmount, pointsUsed, pointsDiscount, total,
+    lines, subtotal, shippingCost, discountAmount, pointsUsed, pointsDiscount, total, stockApplied,
     shippingAddress: address, payment, status, pointsEarned,
     ...(isAuction ? { isAuction: true, auctionId: auctionRow.id } : {}),
     ...(reviewNote ? { reviewNote } : {}),
@@ -250,6 +252,12 @@ async function createOrder({ sb, fetchImpl, env, user, body }) {
     }
     return fail(500, "No se pudo guardar el pedido");
   }
+
+  // Subasta pagada: pasa a "vendida" (solo el servidor puede hacerlo) y se descuenta el stock.
+  if (isAuction && auctionRow.status === "reservada") {
+    try { await sb.rpc("confirm_auction_sale", { p_auction_id: auctionRow.id, p_buyer_email: auctionRow.reserved_by_email }); } catch {}
+  }
+  if (stockApplied) await applyStock(sb, lines);
 
   if (reviewNote && env.RESEND_API_KEY && env.ADMIN_EMAIL) {
     try {
@@ -278,10 +286,34 @@ async function setStatus({ sb, user, body }) {
   if (!["confirmado", "cancelado", "pendiente_pago"].includes(status)) return fail(400, "Estado no válido");
   const { data: row } = await sb.from("orders").select("data").eq("id", str(body?.orderId, 80)).maybeSingle();
   if (!row) return fail(404, "Pedido no encontrado");
-  const data = { ...row.data, status };
+  const needsStock = status === "confirmado" && !row.data.stockApplied;
+  const data = { ...row.data, status, ...(needsStock ? { stockApplied: true } : {}) };
   const { error } = await sb.from("orders").update({ data, status, updated_at: new Date().toISOString() }).eq("id", data.id);
   if (error) return fail(500, "No se pudo actualizar el pedido");
+  if (needsStock) await applyStock(sb, data.lines || []);
   return { status: 200, body: { order: data } };
+}
+
+/** Descuenta el stock (de forma atómica, con la función de base de datos que solo puede usar el servidor). */
+async function applyStock(sb, lines) {
+  for (const l of lines || []) {
+    try { await sb.rpc("decrement_stock", { p_product_id: l.productId, p_qty: l.qty }); } catch {}
+  }
+}
+
+/** Reserva una subasta a nombre del usuario con sesión (el email sale de la sesión, no del navegador). */
+async function auctionReserve({ sb, user, body }) {
+  if (!user?.email) return fail(401, "Inicia sesión para comprar en subasta");
+  const { data, error } = await sb.rpc("reserve_auction", { p_auction_id: str(body?.auctionId, 80), p_buyer_email: user.email });
+  const row = Array.isArray(data) ? data[0] : data;
+  if (error || !row?.ok) return fail(409, row?.message || "No se pudo reservar la subasta");
+  return { status: 200, body: { price: Number(row.price) } };
+}
+
+async function auctionRelease({ sb, user, body }) {
+  if (!user?.email) return fail(401, "Inicia sesión");
+  const { data } = await sb.rpc("release_auction_reservation", { p_auction_id: str(body?.auctionId, 80), p_buyer_email: user.email });
+  return { status: 200, body: { released: !!data } };
 }
 
 /** Estado mínimo de un pedido (sin datos personales) para la vuelta desde Stripe. */
@@ -301,4 +333,4 @@ async function claimPaid({ sb, body }) {
   return { status: 200, body: { order: data } };
 }
 
-export { createOrder, quote, setStatus, claimPaid, orderStatus, parseJsonValue, isFirstPurchase, verifiedPoints, shippingForUnits, normEmail, phoneKey, addrKey };
+export { createOrder, quote, setStatus, claimPaid, orderStatus, auctionReserve, auctionRelease, parseJsonValue, isFirstPurchase, verifiedPoints, shippingForUnits, normEmail, phoneKey, addrKey };
