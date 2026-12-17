@@ -912,11 +912,15 @@ export default function App() {
   };
 
   /* -------- cart ops -------- */
-  const addToCart = (productId, qty = 1, variantLabel = null) => {
+  const sameLine = (i, productId, variantLabel, conservation) =>
+    i.productId === productId && (i.variantLabel || null) === (variantLabel || null) && (i.conservation || null) === (conservation || null);
+  const addToCart = (productId, qty = 1, variantLabel = null, conservation = null) => {
     const product = products.find((p) => p.id === productId);
     const stock = product?.stock ?? 0;
+    // Solo se admite "congelado" si el producto lo permite; "fresco" es lo habitual
+    const cons = product?.allowFrozen ? (conservation === "congelado" ? "congelado" : "fresco") : null;
     setCart((prev) => {
-      const existing = prev.find((i) => i.productId === productId && (i.variantLabel || null) === (variantLabel || null));
+      const existing = prev.find((i) => sameLine(i, productId, variantLabel, cons));
       const currentQty = existing?.qty ?? 0;
       const desiredQty = currentQty + qty;
       const finalQty = Math.min(desiredQty, stock);
@@ -925,32 +929,32 @@ export default function App() {
       if (existing) {
         next = prev.map((i) => (i === existing ? { ...i, qty: finalQty } : i));
       } else {
-        next = [...prev, { productId, qty: finalQty, variantLabel: variantLabel || null }];
+        next = [...prev, { productId, qty: finalQty, variantLabel: variantLabel || null, conservation: cons }];
       }
       savePersonal("lonja:cart", next);
       return next;
     });
     if (stock <= 0) {
       showToast("Sin stock disponible ahora mismo");
-    } else if ((cart.find((i) => i.productId === productId && (i.variantLabel || null) === (variantLabel || null))?.qty ?? 0) + qty > stock) {
+    } else if ((cart.find((i) => sameLine(i, productId, variantLabel, cons))?.qty ?? 0) + qty > stock) {
       showToast(`Solo quedan ${stock} disponibles, se ha ajustado la cantidad`);
     } else {
       showToast("Añadido a la cesta");
     }
   };
-  const updateQty = (productId, qty, variantLabel = null) => {
+  const updateQty = (productId, qty, variantLabel = null, conservation = null) => {
     const product = products.find((p) => p.id === productId);
     const stock = product?.stock ?? 0;
     const cappedQty = Math.min(qty, stock);
     setCart((prev) => {
       const next = cappedQty <= 0
-        ? prev.filter((i) => !(i.productId === productId && (i.variantLabel || null) === (variantLabel || null)))
-        : prev.map((i) => (i.productId === productId && (i.variantLabel || null) === (variantLabel || null) ? { ...i, qty: cappedQty } : i));
+        ? prev.filter((i) => !sameLine(i, productId, variantLabel, conservation))
+        : prev.map((i) => (sameLine(i, productId, variantLabel, conservation) ? { ...i, qty: cappedQty } : i));
       savePersonal("lonja:cart", next);
       return next;
     });
   };
-  const removeFromCart = (productId, variantLabel = null) => updateQty(productId, 0, variantLabel);
+  const removeFromCart = (productId, variantLabel = null, conservation = null) => updateQty(productId, 0, variantLabel, conservation);
 
   const cartLines = useMemo(
     () => cart
@@ -1277,7 +1281,7 @@ export default function App() {
         const rate = vendors.find((v) => v.id === l.product.vendorId)?.commissionRate ?? DEFAULT_COMMISSION;
         const gross = l.unitPrice * l.qty;
         return {
-          productId: l.productId, name: l.product.name + (l.variantLabel ? ` (${l.variantLabel})` : ""), vendorId: l.product.vendorId, qty: l.qty, unit: l.product.unit, price: l.unitPrice,
+          productId: l.productId, name: l.product.name + (l.variantLabel ? ` (${l.variantLabel})` : "") + (l.conservation === "congelado" ? " · Congelado" : l.conservation === "fresco" ? " · Fresco" : ""), conservation: l.conservation || null, vendorId: l.product.vendorId, qty: l.qty, unit: l.product.unit, price: l.unitPrice,
           commissionRate: rate, commission: Math.round(gross * rate * 100) / 100, vendorPayout: Math.round(gross * (1 - rate) * 100) / 100,
         };
       }),
@@ -1349,7 +1353,7 @@ export default function App() {
         const rate = vendors.find((v) => v.id === l.product.vendorId)?.commissionRate ?? DEFAULT_COMMISSION;
         const gross = l.unitPrice * l.qty;
         return {
-          productId: l.productId, name: l.product.name + (l.variantLabel ? ` (${l.variantLabel})` : ""), vendorId: l.product.vendorId, qty: l.qty, unit: l.product.unit, price: l.unitPrice,
+          productId: l.productId, name: l.product.name + (l.variantLabel ? ` (${l.variantLabel})` : "") + (l.conservation === "congelado" ? " · Congelado" : l.conservation === "fresco" ? " · Fresco" : ""), conservation: l.conservation || null, vendorId: l.product.vendorId, qty: l.qty, unit: l.product.unit, price: l.unitPrice,
           commissionRate: rate, commission: Math.round(gross * rate * 100) / 100, vendorPayout: Math.round(gross * (1 - rate) * 100) / 100,
         };
       }),
@@ -1399,7 +1403,7 @@ export default function App() {
         const rate = vendors.find((v) => v.id === l.product.vendorId)?.commissionRate ?? DEFAULT_COMMISSION;
         const gross = l.unitPrice * l.qty;
         return {
-          productId: l.productId, name: l.product.name + (l.variantLabel ? ` (${l.variantLabel})` : ""), vendorId: l.product.vendorId, qty: l.qty, unit: l.product.unit, price: l.unitPrice,
+          productId: l.productId, name: l.product.name + (l.variantLabel ? ` (${l.variantLabel})` : "") + (l.conservation === "congelado" ? " · Congelado" : l.conservation === "fresco" ? " · Fresco" : ""), conservation: l.conservation || null, vendorId: l.product.vendorId, qty: l.qty, unit: l.product.unit, price: l.unitPrice,
           commissionRate: rate, commission: Math.round(gross * rate * 100) / 100, vendorPayout: Math.round(gross * (1 - rate) * 100) / 100,
         };
       }),
@@ -2138,7 +2142,7 @@ function ProductCard({ product, vendor, onOpen, onAdd }) {
       </button>
       <div className="px-3 pb-3">
         <button
-          onClick={() => (minVariantPrice != null ? onOpen(product.id) : onAdd(product.id))}
+          onClick={() => (minVariantPrice != null || product.allowFrozen ? onOpen(product.id) : onAdd(product.id))}
           disabled={product.stock <= 0}
           className="flex w-full items-center justify-center gap-1.5 rounded-md py-1.5 text-xs font-semibold text-white transition-colors disabled:cursor-not-allowed disabled:opacity-50"
           style={{ backgroundColor: product.stock <= 0 ? "#5C6B6E" : "#0E3A45" }}
@@ -2612,6 +2616,7 @@ function StockAlertBox({ product, user }) {
 function ProductView({ product, vendor, allProducts, vendors, addToCart, goTo, user, siteSettings }) {
   const [qty, setQty] = useState(1);
   const [variantLabel, setVariantLabel] = useState(product.variants?.[0]?.label || null);
+  const [conservation, setConservation] = useState("fresco");
   const { rating, count } = productReviews(product.id);
   const activeVariant = product.variants?.find((v) => v.label === variantLabel);
   const displayPrice = activeVariant ? activeVariant.price : product.price;
@@ -2696,6 +2701,31 @@ function ProductView({ product, vendor, allProducts, vendors, addToCart, goTo, u
             </div>
           )}
 
+          {product.allowFrozen && (
+            <div className="mt-4">
+              <p className="mb-1.5 text-xs font-semibold" style={{ color: "#5C6B6E" }}>¿Cómo quieres recibirlo?</p>
+              <div className="flex flex-wrap gap-2">
+                {[["fresco", "🌿 Fresco"], ["congelado", "❄️ Congelado"]].map(([val, label]) => (
+                  <button
+                    key={val}
+                    onClick={() => setConservation(val)}
+                    className="rounded-md border px-3 py-1.5 text-xs font-medium"
+                    style={{
+                      borderColor: conservation === val ? "#0E3A45" : "#D9CBB3",
+                      backgroundColor: conservation === val ? "#0E3A45" : "white",
+                      color: conservation === val ? "white" : "#16242A",
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <p className="mt-1 text-[11px]" style={{ color: "#5C6B6E" }}>
+                {conservation === "congelado" ? "Te lo enviamos congelado: aguanta más días y lo descongelas cuando quieras." : "Te lo enviamos fresco, para consumir en 1–2 días."}
+              </p>
+            </div>
+          )}
+
           <div className="mt-5 flex items-center gap-1 text-xs" style={{ color: product.stock > 5 ? "#2F6B5E" : "#B04A2F" }}>
             <Package size={14} /> {product.stock > 5 ? "En stock" : `Últimas ${product.stock} unidades`}
           </div>
@@ -2717,7 +2747,7 @@ function ProductView({ product, vendor, allProducts, vendors, addToCart, goTo, u
               <button onClick={() => setQty((q) => Math.min(product.stock, q + 1))} className="p-2"><Plus size={14} /></button>
             </div>
             <button
-              onClick={() => addToCart(product.id, qty, variantLabel)}
+              onClick={() => addToCart(product.id, qty, variantLabel, conservation)}
               disabled={product.stock <= 0}
               className="flex flex-1 items-center justify-center gap-2 rounded-md py-2.5 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50"
               style={{ backgroundColor: product.stock <= 0 ? "#5C6B6E" : "#0E3A45" }}
@@ -2733,7 +2763,7 @@ function ProductView({ product, vendor, allProducts, vendors, addToCart, goTo, u
                 <p className="text-base font-bold" style={{ color: "#E85D42", fontFamily: "'IBM Plex Mono', monospace" }}>{eur(displayPrice)}<span className="text-[11px] font-normal" style={{ color: "#5C6B6E" }}>/{product.unit}</span></p>
               </div>
               <button
-                onClick={() => addToCart(product.id, qty, variantLabel)}
+                onClick={() => addToCart(product.id, qty, variantLabel, conservation)}
                 className="ml-auto flex items-center gap-2 rounded-md px-4 py-2.5 text-sm font-semibold text-white"
                 style={{ backgroundColor: "#0E3A45" }}
               >
@@ -3353,21 +3383,22 @@ function CartView({ lines, updateQty, removeFromCart, total, goTo, siteSettings 
         <h1 className="mb-4 text-xl font-semibold" style={{ fontFamily: "'Fraunces', serif" }}>Tu cesta</h1>
         <div className="flex flex-col gap-3">
           {lines.map((l) => (
-            <div key={l.productId + (l.variantLabel || "")} className="flex items-center gap-3 rounded-lg border bg-white p-3" style={{ borderColor: "#E4D9C4" }}>
+            <div key={l.productId + (l.variantLabel || "") + (l.conservation || "")} className="flex items-center gap-3 rounded-lg border bg-white p-3" style={{ borderColor: "#E4D9C4" }}>
               <div className="flex h-16 w-16 shrink-0 items-center justify-center rounded text-3xl overflow-hidden" style={{ background: "#EAF2EF" }}>
                 {l.product.image ? <img loading="lazy" src={l.product.image} alt={l.product.name} className="h-full w-full object-cover" /> : l.product.emoji}
               </div>
               <div className="flex-1">
                 <p className="text-sm font-semibold">{l.product.name}{l.variantLabel && <span className="font-normal" style={{ color: "#5C6B6E" }}> · {l.variantLabel}</span>}</p>
+                {l.conservation && <p className="text-xs font-medium" style={{ color: l.conservation === "congelado" ? "#3A6EA5" : "#2F6B5E" }}>{l.conservation === "congelado" ? "❄️ Te llegará congelado" : "🌿 Te llegará fresco"}</p>}
                 <p className="text-xs" style={{ color: "#5C6B6E" }}>{eur(l.unitPrice)}/{l.product.unit}</p>
               </div>
               <div className="flex items-center rounded-md border" style={{ borderColor: "#D9CBB3" }}>
-                <button onClick={() => updateQty(l.productId, l.qty - 1, l.variantLabel)} className="p-1.5"><Minus size={12} /></button>
+                <button onClick={() => updateQty(l.productId, l.qty - 1, l.variantLabel, l.conservation)} className="p-1.5"><Minus size={12} /></button>
                 <span className="w-6 text-center text-xs">{l.qty}</span>
-                <button onClick={() => updateQty(l.productId, l.qty + 1, l.variantLabel)} className="p-1.5"><Plus size={12} /></button>
+                <button onClick={() => updateQty(l.productId, l.qty + 1, l.variantLabel, l.conservation)} className="p-1.5"><Plus size={12} /></button>
               </div>
               <span className="w-16 text-right text-sm font-semibold" style={{ fontFamily: "'IBM Plex Mono', monospace" }}>{eur(l.unitPrice * l.qty)}</span>
-              <button onClick={() => removeFromCart(l.productId, l.variantLabel)} style={{ color: "#B04A2F" }}><Trash2 size={16} /></button>
+              <button onClick={() => removeFromCart(l.productId, l.variantLabel, l.conservation)} style={{ color: "#B04A2F" }}><Trash2 size={16} /></button>
             </div>
           ))}
         </div>
@@ -3632,7 +3663,7 @@ function CheckoutView({ lines, total, user, placeOrder, placeOrderPendingPayment
         <div className="flex flex-col gap-2">
           {lines.map((l) => (
             <div key={l.productId + (l.variantLabel || "")} className="flex justify-between text-xs">
-              <span>{l.qty}× {l.product.name}{l.variantLabel && ` (${l.variantLabel})`}</span>
+              <span>{l.qty}× {l.product.name}{l.variantLabel && ` (${l.variantLabel})`}{l.conservation && ` · ${l.conservation === "congelado" ? "Congelado" : "Fresco"}`}</span>
               <span>{eur(l.unitPrice * l.qty)}</span>
             </div>
           ))}
@@ -5063,6 +5094,10 @@ function ProductEditorModal({ product, categories, onClose, onSave }) {
           <label className="flex items-center gap-2 text-xs font-medium">
             <input type="checkbox" checked={!!form.seasonal} onChange={(e) => setForm((f) => ({ ...f, seasonal: e.target.checked }))} />
             🍂 Marcar como "De temporada"
+          </label>
+          <label className="flex items-center gap-2 text-xs font-medium">
+            <input type="checkbox" checked={!!form.allowFrozen} onChange={(e) => setForm((f) => ({ ...f, allowFrozen: e.target.checked }))} />
+            ❄️ El cliente puede elegir recibirlo fresco o congelado
           </label>
           <div className="grid grid-cols-2 gap-2">
             <input type="number" placeholder="Stock" value={form.stock} onChange={(e) => setForm((f) => ({ ...f, stock: Number(e.target.value) }))} className="rounded border px-3 py-2 text-sm" style={{ borderColor: "#D9CBB3" }} />

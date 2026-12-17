@@ -85,6 +85,7 @@ function rowToProduct(r) {
     desc: r.description,
     variants: Array.isArray(r.variants) ? r.variants : null, // [{label, price}]
     seasonal: !!r.seasonal,
+    allowFrozen: !!r.allow_frozen, // el cliente puede elegir recibirlo fresco o congelado
   };
 }
 
@@ -105,6 +106,7 @@ function productToRow(p) {
     description: p.desc || null,
     variants: p.variants && p.variants.length ? p.variants : null,
     seasonal: !!p.seasonal,
+    allow_frozen: !!p.allowFrozen,
   };
 }
 

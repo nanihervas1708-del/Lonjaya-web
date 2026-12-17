@@ -169,7 +169,12 @@ async function createOrder({ sb, fetchImpl, env, user, body }) {
       }
       if (![...allowed].some((x) => Math.abs(x - price) < 0.011)) return fail(400, `El precio de "${p.name}" no coincide con el de la tienda`);
       const rate = rateOf(p.vendor_id);
-      lines.push({ productId: p.id, name: str(l.name, 160) || p.name, vendorId: p.vendor_id, qty, unit: p.unit, price: r2(price),
+      // Fresco/congelado: solo si el producto lo permite (si no, se ignora lo que mande el navegador)
+      const conservation = p.allow_frozen ? (l.conservation === "congelado" ? "congelado" : "fresco") : null;
+      if (l.conservation === "congelado" && !p.allow_frozen) return fail(400, `"${p.name}" no se puede enviar congelado`);
+      let lineName = str(l.name, 160) || p.name;
+      if (conservation === "congelado" && !/congelado/i.test(lineName)) lineName = `${lineName} · Congelado`;
+      lines.push({ productId: p.id, name: lineName, conservation, vendorId: p.vendor_id, qty, unit: p.unit, price: r2(price),
         commissionRate: rate, commission: r2(price * qty * rate), vendorPayout: r2(price * qty * (1 - rate)) });
       subtotal += price * qty; units += qty;
     }
